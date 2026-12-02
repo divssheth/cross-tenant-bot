@@ -13,44 +13,7 @@ A Microsoft Teams bot combining **cross-tenant authentication** (UAMI + RSC) wit
 
 ## Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│  Your Tenant (Home)                                                     │
-│                                                                         │
-│  ┌──────────┐  ┌──────────┐  ┌──────────────────┐                      │
-│  │   UAMI   │─►│Key Vault │  │Multi-Tenant App  │                      │
-│  │(Bot Auth)│  │(Secrets) │  │ (Graph API/RSC)  │                      │
-│  └────┬─────┘  └────┬─────┘  └────────┬─────────┘                      │
-│       │              └─────────────────┤                                │
-│       ▼                                ▼                                │
-│  ┌──────────────────────────────────────────────────────────────────┐   │
-│  │                     Teams Bot Container                          │   │
-│  │                                                                  │   │
-│  │   User Message                                                   │   │
-│  │       │                                                          │   │
-│  │       ▼                                                          │   │
-│  │   ┌─────────┐    ┌───────────┐    ┌───────────────┐             │   │
-│  │   │ Triage  │───►│ Web Agent │    │ License Agent  │             │   │
-│  │   │ (router)│    │ (search,  │    │ (Foundry       │             │   │
-│  │   │         │───►│  MCP,     │    │  deployed,     │             │   │
-│  │   │         │    │  acronyms)│    │  knowledge     │             │   │
-│  │   └─────────┘    └───────────┘    │  base)         │             │   │
-│  │       HandoffBuilder Workflow     └───────────────┘             │   │
-│  └──────────────────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────────────┘
-                              │
-                              │ Bot Framework (cross-tenant routing)
-                              ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│  External Tenant (Customer)                                             │
-│  ┌──────────────────────────────────────────────────────────────────┐   │
-│  │  Team with App Installed                                         │   │
-│  │  ├─ RSC permissions granted at install (no admin consent)       │   │
-│  │  ├─ Bot reads channel messages via Graph API                     │   │
-│  │  └─ Per-team scoping (not tenant-wide access)                   │   │
-│  └──────────────────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────────────┘
-```
+![Cross-Tenant Authentication Architecture](docs/cross-tenant-auth-overview.png)
 
 ---
 
@@ -98,24 +61,23 @@ For deep-dive architecture details, see [docs/MULTI_AGENT_ORCHESTRATION.md](docs
 
 ## Cross-Tenant Authentication
 
-### Why UAMI + RSC?
+> **Two Tenants · Two Identities · Zero User Sign-In:** **Azure Bot Service** bridges chat across tenants so your single-tenant **UAMI** works cross-tenant without secrets; a separate **multi-tenant App Registration + RSC** is only needed if you also want to call **Microsoft Graph** in the customer's tenant.
 
-Microsoft [deprecated multi-tenant bot creation](https://learn.microsoft.com/en-us/azure/bot-service/bot-service-quickstart-registration) after July 31, 2025. This architecture uses:
+![Cross-Tenant Token Sequence](docs/cross-tenant-auth-sequence.png)
 
-- **UAMI** for Bot Framework authentication (no secrets in code)
-- **Multi-tenant app registration** solely for Graph API access (secret in Key Vault)
-- **RSC** for per-team permissions (no tenant-wide admin consent)
+### Why UAMI + (Optional) RSC?
 
-### Key Benefits
+Microsoft [deprecated multi-tenant bot creation](https://learn.microsoft.com/en-us/azure/bot-service/bot-service-quickstart-registration) after July 31, 2025. This architecture splits responsibilities cleanly:
 
-| Benefit | Description |
-|---------|-------------|
-| **No Secrets in Code** | UAMI authenticates to Bot Framework and Key Vault |
-| **Per-Team Permissions** | RSC grants access only to installed teams |
-| **No Admin Consent** | Team owners control app installation |
-| **Cross-Tenant Ready** | Works in any tenant where the app is installed |
+| Capability | UAMI Only (No Graph) | UAMI + Multi-Tenant App + RSC |
+|---|---|---|
+| **Cross-tenant chat** (1:1, group chats, channel `@mentions`) | Yes — 100% secretless | Yes |
+| **Separate commercial Entra IDs** (Tenant A ↔ Tenant B) | Yes | Yes |
+| **Azure AI Foundry & Tenant A resources** | Yes (UAMI) | Yes (UAMI) |
+| **Read customer channel history via Microsoft Graph** | No | Yes (per-team RSC, no admin consent) |
+| **Requires client secret + Key Vault** | No | Yes (fetched via UAMI) |
 
-For the full architecture walkthrough — multi-agent orchestration, observability, evaluation, and cross-tenant auth — see [ARTICLE.md](ARTICLE.md).
+For the step-by-step token sequence diagram, code mapping, manifest breakdown, and Entra ID nuances, see [docs/CROSS_TENANT_AUTH.md](docs/CROSS_TENANT_AUTH.md). For the full end-to-end architecture walkthrough, see [ARTICLE.md](ARTICLE.md).
 
 ---
 
@@ -319,6 +281,7 @@ Get-BotLogs -Tail 100                     # View logs
 │   ├── workbook-gallery.json        # Workbook JSON for portal import
 │   └── Create-AppPackages.ps1       # Teams & Copilot package builder
 ├── docs/
+│   ├── CROSS_TENANT_AUTH.md         # Visual cross-tenant auth guide & token flow
 │   ├── MULTI_AGENT_ORCHESTRATION.md # Agent architecture deep-dive
 │   ├── EVALUATION_GUIDE.md          # Evaluation setup and custom evaluators
 │   ├── OBSERVABILITY.md             # Tracing, logging, KQL, dashboards
@@ -519,6 +482,7 @@ For RSC to work, your Azure AD app should have **minimal or no** API permissions
 | Document | Description |
 |----------|-------------|
 | [ARTICLE.md](ARTICLE.md) | In-depth architecture article covering multi-agent orchestration, observability, evaluation, and cross-tenant auth |
+| [docs/CROSS_TENANT_AUTH.md](docs/CROSS_TENANT_AUTH.md) | Visual cross-tenant authentication guide, token sequence, UAMI-only vs. Graph/RSC, and Entra ID details |
 | [docs/MULTI_AGENT_ORCHESTRATION.md](docs/MULTI_AGENT_ORCHESTRATION.md) | HandoffBuilder workflow, agent definitions, tool integration |
 | [docs/EVALUATION_GUIDE.md](docs/EVALUATION_GUIDE.md) | Evaluation setup, custom evaluators, Foundry SDK integration |
 | [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) | Tracing, logging, KQL queries, alerts, dashboards |
